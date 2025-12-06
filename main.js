@@ -1,13 +1,17 @@
 const readline = require("readline");
-const db = require("./db");
+const db = require("./db"); // db/index.js now uses MongoDB
 require("./events/logger"); // Event logger
 
 const rl = readline.createInterface({
   input: process.stdin,
-  output: process.stdout
+  output: process.stdout,
 });
 
-function menu() {
+function questionAsync(query) {
+  return new Promise((resolve) => rl.question(query, resolve));
+}
+
+async function menu() {
   console.log(`
 ===== NodeVault =====
 1. Add Record
@@ -22,126 +26,90 @@ function menu() {
 =====================
 `);
 
-  rl.question("Choose option: ", (ans) => {
-    switch (ans.trim()) {
-      /* ============================================================
-         ADD RECORD
-      ============================================================ */
-      case "1":
-        rl.question("Enter name: ", (name) => {
-          rl.question("Enter value: ", (value) => {
-            db.addRecord({ name, value });
-            console.log("✅ Record added successfully!");
-            menu();
-          });
-        });
+  const ans = await questionAsync("Choose option: ");
+
+  switch (ans.trim()) {
+    case "1": {
+      const name = await questionAsync("Enter name: ");
+      const value = await questionAsync("Enter value: ");
+      const record = await db.addRecord({ name, value });
+      console.log("✅ Record added successfully!", record);
+      break;
+    }
+
+    case "2": {
+      const records = await db.listRecords();
+      if (!records.length) console.log("No records found.");
+      else
+        records.forEach((r) =>
+          console.log(
+            `ID: ${r.id} | Name: ${r.name} | Value: ${r.value} | Created: ${r.created}`
+          )
+        );
+      break;
+    }
+
+    case "3": {
+      const id = await questionAsync("Enter record ID to update: ");
+      const name = await questionAsync("New name: ");
+      const value = await questionAsync("New value: ");
+      const updated = await db.updateRecord(id, name, value);
+      console.log(updated ? "✅ Record updated!" : "❌ Record not found.");
+      break;
+    }
+
+    case "4": {
+      const id = await questionAsync("Enter record ID to delete: ");
+      const deleted = await db.deleteRecord(id);
+      console.log(deleted ? "🗑️ Record deleted!" : "❌ Record not found.");
+      break;
+    }
+
+    case "5": {
+      const keyword = await questionAsync("Enter search keyword: ");
+      const results = await db.searchRecords(keyword);
+      if (!results.length) console.log("No records found.");
+      else {
+        console.log(`Found ${results.length} record(s):`);
+        results.forEach((r) =>
+          console.log(
+            `ID: ${r.id} | Name: ${r.name} | Value: ${r.value} | Created: ${r.created}`
+          )
+        );
+      }
+      break;
+    }
+
+    case "6": {
+      const field = await questionAsync("Sort by (name/date): ");
+      const order = await questionAsync("Order (asc/desc): ");
+      const sorted = await db.sortRecords(field.toLowerCase(), order.toLowerCase());
+      if (!sorted) {
+        console.log("❌ Invalid sort option.");
         break;
+      }
+      console.log("\nSorted Records:");
+      sorted.forEach((r) =>
+        console.log(
+          `ID: ${r.id} | Name: ${r.name} | Value: ${r.value} | Created: ${r.created}`
+        )
+      );
+      break;
+    }
 
-      /* ============================================================
-         LIST RECORDS
-      ============================================================ */
-      case "2":
-        const records = db.listRecords();
-        if (records.length === 0) console.log("No records found.");
-        else
-          records.forEach((r) =>
-            console.log(
-              `ID: ${r.id} | Name: ${r.name} | Value: ${r.value} | Created: ${r.created}`
-            )
-          );
-        menu();
+    case "7": {
+      const exportPath = await db.exportData();
+      console.log(`📤 Data exported successfully to: ${exportPath}`);
+      break;
+    }
+
+    case "8": {
+      const stats = await db.getStatistics();
+      if (!stats) {
+        console.log("No records found.");
         break;
-
-      /* ============================================================
-         UPDATE RECORD
-      ============================================================ */
-      case "3":
-        rl.question("Enter record ID to update: ", (id) => {
-          rl.question("New name: ", (name) => {
-            rl.question("New value: ", (value) => {
-              const updated = db.updateRecord(Number(id), name, value);
-              console.log(updated ? "✅ Record updated!" : "❌ Record not found.");
-              menu();
-            });
-          });
-        });
-        break;
-
-      /* ============================================================
-         DELETE RECORD
-      ============================================================ */
-      case "4":
-        rl.question("Enter record ID to delete: ", (id) => {
-          const deleted = db.deleteRecord(Number(id));
-          console.log(deleted ? "🗑️ Record deleted!" : "❌ Record not found.");
-          menu();
-        });
-        break;
-
-      /* ============================================================
-         SEARCH RECORDS
-      ============================================================ */
-      case "5":
-        rl.question("Enter search keyword: ", (keyword) => {
-          const results = db.searchRecords(keyword);
-          if (results.length === 0) console.log("No records found.");
-          else {
-            console.log(`Found ${results.length} record(s):`);
-            results.forEach((r) =>
-              console.log(
-                `ID: ${r.id} | Name: ${r.name} | Value: ${r.value} | Created: ${r.created}`
-              )
-            );
-          }
-          menu();
-        });
-        break;
-
-      /* ============================================================
-         SORT RECORDS
-      ============================================================ */
-      case "6":
-        rl.question("Sort by (name/date): ", (field) => {
-          rl.question("Order (asc/desc): ", (order) => {
-            const sorted = db.sortRecords(field.toLowerCase(), order.toLowerCase());
-
-            if (!sorted) {
-              console.log("❌ Invalid sort option.");
-              return menu();
-            }
-
-            console.log("\nSorted Records:");
-            sorted.forEach((r) =>
-              console.log(
-                `ID: ${r.id} | Name: ${r.name} | Value: ${r.value} | Created: ${r.created}`
-              )
-            );
-            menu();
-          });
-        });
-        break;
-
-      /* ============================================================
-         EXPORT DATA
-      ============================================================ */
-      case "7":
-        const exportPath = db.exportData();
-        console.log(`📤 Data exported successfully to: ${exportPath}`);
-        menu();
-        break;
-
-      /* ============================================================
-         STATISTICS
-      ============================================================ */
-      case "8":
-        const stats = db.getStatistics();
-
-        if (!stats) {
-          console.log("No records found.");
-          return menu();
-        }
-
-        console.log(`
+      }
+      console.log(`
 Vault Statistics:
 --------------------------
 Total Records: ${stats.totalRecords}
@@ -149,22 +117,19 @@ Longest Name: ${stats.longestName} (${stats.longestNameLength} characters)
 Earliest Record: ${stats.earliestRecord}
 Latest Record: ${stats.latestRecord}
 `);
-        menu();
-        break;
-
-      /* ============================================================
-         EXIT
-      ============================================================ */
-      case "9":
-        console.log("👋 Exiting NodeVault...");
-        rl.close();
-        break;
-
-      default:
-        console.log("Invalid option.");
-        menu();
+      break;
     }
-  });
+
+    case "9":
+      console.log("👋 Exiting NodeVault...");
+      rl.close();
+      return;
+
+    default:
+      console.log("Invalid option.");
+  }
+
+  menu(); // loop
 }
 
 menu();

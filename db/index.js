@@ -1,122 +1,96 @@
-const fs = require("fs");
-const path = require("path");
+const mongoose = require('./connection'); // MongoDB connection
+const recordUtils = require('./record');
+const vaultEvents = require('../events');
+const fs = require('fs');
+const path = require('path');
 
-const fileDB = require("./file");
-const recordUtils = require("./record");
-const vaultEvents = require("../events");
+/* ======================================================
+   SCHEMA
+====================================================== */
+const recordSchema = new mongoose.Schema({
+  name: { type: String, required: true },
+  value: { type: String, required: true },
+  created: { type: Date, default: Date.now }
+});
+
+const Record = mongoose.model('Record', recordSchema);
 
 /* ======================================================
    ADD RECORD
 ====================================================== */
-function addRecord({ name, value }) {
+async function addRecord({ name, value }) {
   recordUtils.validateRecord({ name, value });
+  const newRecord = new Record({ name, value });
+  await newRecord.save();
 
-  const data = fileDB.readDB();
+  createBackup(); // AUTO BACKUP
 
-  const newRecord = {
-    id: recordUtils.generateId(),
-    name,
-    value,
-    created: recordUtils.currentTimestamp()
-  };
-
-  data.push(newRecord);
-  fileDB.writeDB(data);
-
-  createBackup(data); // AUTO BACKUP
-
-  vaultEvents.emit("recordAdded", newRecord);
+  vaultEvents.emit('recordAdded', newRecord);
   return newRecord;
 }
 
 /* ======================================================
    LIST RECORDS
 ====================================================== */
-function listRecords() {
-  return fileDB.readDB();
+async function listRecords() {
+  return await Record.find();
 }
 
 /* ======================================================
    UPDATE RECORD
 ====================================================== */
-function updateRecord(id, newName, newValue) {
-  const data = fileDB.readDB();
-  const record = data.find((r) => r.id === id);
-  if (!record) return null;
+async function updateRecord(id, newName, newValue) {
+  const updated = await Record.findByIdAndUpdate(
+    id,
+    { name: newName, value: newValue },
+    { new: true }
+  );
 
-  record.name = newName;
-  record.value = newValue;
-
-  fileDB.writeDB(data);
-  vaultEvents.emit("recordUpdated", record);
-  return record;
+  if (updated) vaultEvents.emit('recordUpdated', updated);
+  return updated;
 }
 
 /* ======================================================
-   DELETE
+   DELETE RECORD
 ====================================================== */
-function deleteRecord(id) {
-  let data = fileDB.readDB();
-  const record = data.find((r) => r.id === id);
-  if (!record) return null;
+async function deleteRecord(id) {
+  const deleted = await Record.findByIdAndDelete(id);
 
-  data = data.filter((r) => r.id !== id);
+  if (deleted) {
+    createBackup(); // AUTO BACKUP
+    vaultEvents.emit('recordDeleted', deleted);
+  }
 
-  fileDB.writeDB(data);
-
-  createBackup(data); // AUTO BACKUP
-
-  vaultEvents.emit("recordDeleted", record);
-  return record;
+  return deleted;
 }
 
 /* ======================================================
    SEARCH (case-insensitive)
 ====================================================== */
-function searchRecords(keyword) {
-  keyword = keyword.toLowerCase();
-  const data = fileDB.readDB();
-
-  return data.filter(
-    (r) =>
-      r.name.toLowerCase().includes(keyword) ||
-      String(r.id).includes(keyword)
-  );
+async function searchRecords(keyword) {
+  const regex = new RegExp(keyword, 'i'); // case-insensitive
+  return await Record.find({
+    $or: [{ name: regex }, { _id: keyword }]
+  });
 }
 
 /* ======================================================
-   SORT
+   SORT RECORDS
 ====================================================== */
-function sortRecords(field, order) {
-  const data = fileDB.readDB();
-  let sorted = [...data];
+async function sortRecords(field, order) {
+  const sortObj = {};
+  if (field === 'name') sortObj.name = order === 'asc' ? 1 : -1;
+  if (field === 'date') sortObj.created = order === 'asc' ? 1 : -1;
 
-  if (field === "name") {
-    sorted.sort((a, b) =>
-      order === "asc"
-        ? a.name.localeCompare(b.name)
-        : b.name.localeCompare(a.name)
-    );
-  }
-
-  if (field === "date") {
-    sorted.sort((a, b) =>
-      order === "asc"
-        ? new Date(a.created) - new Date(b.created)
-        : new Date(b.created) - new Date(a.created)
-    );
-  }
-
-  return sorted;
+  return await Record.find().sort(sortObj);
 }
 
 /* ======================================================
-   EXPORT DATA -> export.txt
+   EXPORT DATA
 ====================================================== */
-function exportData() {
-  const data = fileDB.readDB();
-
-  const exportPath = path.join(__dirname, "..", "export.txt");
+async function exportData() {
+  const data = await Record.find();
+  const exportPath = path.join(__dirname, '..', 'export.txt');
 
   const content =
     `==== Vault Export ====\n` +
@@ -125,9 +99,9 @@ function exportData() {
     data
       .map(
         (r) =>
-          `ID: ${r.id}\nName: ${r.name}\nValue: ${r.value}\nCreated: ${r.created}\n---`
+          `ID: ${r._id}\nName: ${r.name}\nValue: ${r.value}\nCreated: ${r.created}\n---`
       )
-      .join("\n");
+      .join('\n');
 
   fs.writeFileSync(exportPath, content);
 
@@ -137,27 +111,24 @@ function exportData() {
 /* ======================================================
    AUTO BACKUP
 ====================================================== */
-function createBackup(data) {
-  const backupDir = path.join(__dirname, "..", "backups");
+async function createBackup() {
+  const data = await Record.find();
+  const backupDir = path.join(__dirname, '..', 'backups');
 
   if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir);
 
-  const filename = `backup_${new Date()
-    .toISOString()
-    .replace(/[:]/g, "-")}.json`;
-
+  const filename = `backup_${new Date().toISOString().replace(/[:]/g, '-')}.json`;
   const filePath = path.join(backupDir, filename);
 
   fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
-
   console.log(`📦 Backup created: ${filename}`);
 }
 
 /* ======================================================
    STATISTICS
 ====================================================== */
-function getStatistics() {
-  const data = fileDB.readDB();
+async function getStatistics() {
+  const data = await Record.find();
   if (data.length === 0) return null;
 
   const total = data.length;
@@ -167,22 +138,20 @@ function getStatistics() {
   );
 
   const earliest = data.reduce((min, r) =>
-    new Date(r.created) < new Date(min.created) ? r : min
+    r.created < min.created ? r : min
   );
 
   const latest = data.reduce((max, r) =>
-    new Date(r.created) > new Date(max.created) ? r : max
+    r.created > max.created ? r : max
   );
 
-  const stats = {
+  return {
     totalRecords: total,
     longestName: longestNameRec.name,
     longestNameLength: longestNameRec.name.length,
     earliestRecord: earliest.created,
     latestRecord: latest.created
   };
-
-  return stats;
 }
 
 module.exports = {
