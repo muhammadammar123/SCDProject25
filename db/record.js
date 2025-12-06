@@ -1,10 +1,16 @@
 function validateRecord(record) {
-  if (!record.name || !record.value) throw new Error('Record must have both name and value.');
-  return true;
+  if (!record.name || !record.value) {
+    throw new Error('Record must have both name and value.');
+  }
 }
 
 function generateId() {
   return Date.now();
 }
 
-module.exports = { validateRecord, generateId };
+function currentTimestamp() {
+  return new Date().toISOString();
+}
+
+module.exports = { validateRecord, generateId, currentTimestamp };
+

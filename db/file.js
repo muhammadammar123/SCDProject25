@@ -16,4 +16,9 @@ function writeDB(data) {
   fs.writeFileSync(dbFile, JSON.stringify(data, null, 2));
 }
 
-module.exports = { readDB, writeDB };
+function getDBFilePath() {
+  return dbFile;
+}
+
+module.exports = { readDB, writeDB, getDBFilePath };
+
