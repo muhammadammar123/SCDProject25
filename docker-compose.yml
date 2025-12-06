@@ -1,0 +1,34 @@
+version: '3.8'
+
+services:
+  # Service 1: Backend Application
+  backend:
+    build: .                          # <--- CHANGED: Builds from current directory
+    container_name: nodevault_app
+    ports:
+      - "${PORT}:${PORT}"
+    environment:
+      - MONGO_URI=${MONGO_URI}
+      - NODE_ENV=${NODE_ENV}
+    networks:
+      - scd_network
+    depends_on:
+      - mongodb
+
+  # Service 2: Database
+  mongodb:
+    image: mongo:6
+    container_name: nodevault_mongo
+    ports:
+      - "27018:27017"
+    volumes:
+      - mongo_data:/data/db
+    networks:
+      - scd_network
+
+volumes:
+  mongo_data:
+
+networks:
+  scd_network:
+    driver: bridge
